@@ -1,5 +1,5 @@
 const fs = require('fs');
-const fse = require('fs-extra');
+const fse = require('../fs-native');
 const { https } = require('follow-redirects');
 const constants = require('../constants');
 const config = require('./config');
@@ -99,8 +99,8 @@ let getRepoNameFromTemplate = (template) => {
 
 let downloadBinariesFromRelease = (latest) => {
     return new Promise((resolve, reject) => {
-        fs.mkdirSync('.tmp', { recursive: true });
-        const zipFilename = '.tmp/binaries.zip';
+        fs.mkdirSync(constants.tmpDir, { recursive: true });
+        const zipFilename = `${constants.tmpDir}/binaries.zip`;
         const file = fs.createWriteStream(zipFilename);
         utils.log('Downloading Neutralinojs binaries..');
         getBinaryDownloadUrl(latest)
@@ -109,7 +109,7 @@ let downloadBinariesFromRelease = (latest) => {
                     response.pipe(file);
                     response.on('end', () => {
                         utils.log('Extracting binaries.zip file...');
-                        zl.extract(zipFilename, '.tmp/')
+                        zl.extract(zipFilename, constants.tmpDir)
                             .then(() => resolve())
                             .catch((e) => reject(e));
                     });
@@ -120,8 +120,8 @@ let downloadBinariesFromRelease = (latest) => {
 
 let downloadClientFromRelease = (latest) => {
     return new Promise((resolve, reject) => {
-        fs.mkdirSync('.tmp', { recursive: true });
-        const file = fs.createWriteStream('.tmp/neutralino.' + getScriptExtension());
+        fs.mkdirSync(constants.tmpDir, { recursive: true });
+        const file = fs.createWriteStream(`${constants.tmpDir}/neutralino.${getScriptExtension()}`);
         utils.log('Downloading the Neutralinojs client..');
         getClientDownloadUrl(latest)
             .then((url) => {
@@ -138,8 +138,8 @@ let downloadClientFromRelease = (latest) => {
 
 let downloadTypesFromRelease = (latest) => {
     return new Promise((resolve, reject) => {
-        fs.mkdirSync('.tmp', { recursive: true });
-        const file = fs.createWriteStream('.tmp/neutralino.d.ts');
+        fs.mkdirSync(constants.tmpDir, { recursive: true });
+        const file = fs.createWriteStream(`${constants.tmpDir}/neutralino.d.ts`);
         utils.log('Downloading the Neutralinojs types..');
 
         getTypesDownloadUrl(latest)
@@ -158,17 +158,17 @@ let downloadTypesFromRelease = (latest) => {
 module.exports.downloadTemplate = (template) => {
     return new Promise((resolve, reject) => {
         let templateUrl = constants.remote.templateUrl.replace('{template}', template);
-        fs.mkdirSync('.tmp', { recursive: true });
-        const zipFilename = '.tmp/template.zip';
+        fs.mkdirSync(constants.tmpDir, { recursive: true });
+        const zipFilename = `${constants.tmpDir}/template.zip`;
         const file = fs.createWriteStream(zipFilename);
         https.get(templateUrl, function (response) {
             response.pipe(file);
             response.on('end', () => {
                 utils.log('Extracting template zip file...');
-                zl.extract(zipFilename, '.tmp/')
+                zl.extract(zipFilename, constants.tmpDir)
                     .then(() => {
-                        fse.copySync(`.tmp/${getRepoNameFromTemplate(template)}-main`, '.');
-                        utils.clearDirectory('.tmp');
+                        fse.copySync(`${constants.tmpDir}/${getRepoNameFromTemplate(template)}-main`, '.');
+                        utils.clearDirectory(constants.tmpDir);
                         resolve();
                     })
                     .catch((e) => reject(e));
@@ -186,8 +186,8 @@ module.exports.downloadAndUpdateBinaries = async (latest = false) => {
     for (let platform in constants.files.binaries) {
         for (let arch in constants.files.binaries[platform]) {
             let binaryFile = constants.files.binaries[platform][arch];
-            if (fse.existsSync(`.tmp/${binaryFile}`)) {
-                fse.copySync(`.tmp/${binaryFile}`, `bin/${binaryFile}`);
+            if (fse.existsSync(`${constants.tmpDir}/${binaryFile}`)) {
+                fse.copySync(`${constants.tmpDir}/${binaryFile}`, `bin/${binaryFile}`);
                 // Ensure that correct permissions are set
                 // Non-applicable on Windows platform and not needed for Windows executables
                 if (process.platform !== 'win32' && platform !== 'win32') {
@@ -198,9 +198,9 @@ module.exports.downloadAndUpdateBinaries = async (latest = false) => {
     }
 
     for (let dependency of constants.files.dependencies) {
-        fse.copySync(`.tmp/${dependency}`, `bin/${dependency}`);
+        fse.copySync(`${constants.tmpDir}/${dependency}`, `bin/${dependency}`);
     }
-    utils.clearDirectory('.tmp');
+    utils.clearDirectory(constants.tmpDir);
 }
 
 module.exports.downloadAndUpdateClient = async (latest = false) => {
@@ -214,11 +214,11 @@ module.exports.downloadAndUpdateClient = async (latest = false) => {
     await downloadClientFromRelease(latest);
     await downloadTypesFromRelease(latest);
     utils.log('Finalizing and cleaning temp. files...');
-    fse.copySync(`.tmp/${constants.files.clientLibraryPrefix + getScriptExtension()}`
+    fse.copySync(`${constants.tmpDir}/${constants.files.clientLibraryPrefix}${getScriptExtension()}`
         , `./${clientLibrary}`);
-    fse.copySync(`.tmp/neutralino.d.ts`
+    fse.copySync(`${constants.tmpDir}/neutralino.d.ts`
         , `./${clientLibrary.replace(/[.][a-z]*$/, '.d.ts')}`);
-    utils.clearDirectory('.tmp');
+    utils.clearDirectory(constants.tmpDir);
 }
 
 module.exports.isValidTemplate = (template) => {

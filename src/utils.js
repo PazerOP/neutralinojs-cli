@@ -1,5 +1,5 @@
 const fs = require('fs');
-const fse = require('fs-extra');
+const fse = require('./fs-native');
 const process = require('process');
 const exec = require('child_process').exec;
 const chalk = require('chalk');

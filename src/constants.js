@@ -1,4 +1,14 @@
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+
+// Use system temp directory instead of project-local .tmp
+// Include hash of cwd to make it unique per project
+const projectHash = crypto.createHash('md5').update(process.cwd()).digest('hex').slice(0, 8);
+const tmpDir = path.join(os.tmpdir(), `neutralino-${projectHash}`);
+
 module.exports = {
+  tmpDir,
   remote: {
     binariesUrl:"https://github.com/neutralinojs/neutralinojs/releases/download/{tag}/neutralinojs-{tag}.zip",
     clientUrlPrefix: "https://github.com/neutralinojs/neutralino.js/releases/download/{tag}/neutralino.",
@@ -10,7 +20,7 @@ module.exports = {
     configFile: "neutralino.config.json",
     clientLibraryPrefix: "neutralino.",
     resourceFile: "resources.neu",
-    authFile: ".tmp/auth_info.json",
+    authFile: path.join(tmpDir, "auth_info.json"),
     binaries: {
       linux: {
         x64: "neutralino-linux_x64",

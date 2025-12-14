@@ -1,4 +1,4 @@
-const fse = require('fs-extra');
+const fse = require('../fs-native');
 const fs = require('fs');
 const zl = require('zip-lib');
 const asar = require('@electron/asar');
@@ -11,6 +11,31 @@ const {patchWindowsExecutable} = require('./exepatch');
 const path = require('path');
 const {inject} = require('postject');
 
+// Resolve symlink relative to its location
+function resolvePath(p) {
+    const lstat = fs.lstatSync(p)
+    if (!lstat.isSymbolicLink()) return p
+    const target = fs.readlinkSync(p)
+    return resolvePath(path.resolve(path.dirname(p), target))
+}
+
+// Copy with symlink dereferencing
+function copyDereferenced(src, dest, filter) {
+    const realPath = resolvePath(src)
+    const stat = fs.statSync(realPath)
+    // Normalize path for filter: directories get trailing slash
+    const filterPath = stat.isDirectory() ? src + '/' : src
+    if (filter && !filter(filterPath)) return
+    if (stat.isDirectory()) {
+        fs.mkdirSync(dest, { recursive: true })
+        for (const entry of fs.readdirSync(src)) {
+            copyDereferenced(path.join(src, entry), path.join(dest, entry), filter)
+        }
+    } else {
+        fs.copyFileSync(realPath, dest)
+    }
+}
+
 async function createAsarFile() {
     utils.log(`Generating ${constants.files.resourceFile}...`);
     const configObj = config.get();
@@ -22,8 +47,8 @@ async function createAsarFile() {
     const binaryName = configObj.cli.binaryName;
     const buildDir = configObj.cli.distributionPath ? utils.trimPath(configObj.cli.distributionPath) : 'dist';
 
-    fs.mkdirSync(`.tmp`, { recursive: true });
-    await fse.copy(`./${resourcesDir}`, `.tmp/${resourcesDir}`, {
+    fs.mkdirSync(constants.tmpDir, { recursive: true });
+    await fse.copy(`./${resourcesDir}`, `${constants.tmpDir}/${resourcesDir}`, {
         overwrite: true,
         filter: configObj.cli.resourcesExclude
             && ((src) =>
@@ -32,34 +57,33 @@ async function createAsarFile() {
     });
 
     if (extensionsDir && fs.existsSync(extensionsDir)) {
-        await fse.copy(`./${extensionsDir}`, `${buildDir}/${binaryName}/${extensionsDir}`, {
-            overwrite: true,
-            filter: configObj.cli.extensionsExclude
-                && ((src) =>
-                    (!new RegExp(configObj.cli.extensionsExclude).test(src))
-                )
-        });
+        // Copy extensions with symlink dereferencing for distributable builds
+        const destExtDir = `${buildDir}/${binaryName}/${extensionsDir}`
+        const filter = configObj.cli.extensionsExclude
+            ? (src) => !new RegExp(configObj.cli.extensionsExclude).test(src)
+            : null
+        copyDereferenced(`./${extensionsDir}`, destExtDir, filter)
     }
 
-    await fse.copy(`${constants.files.configFile}`, `.tmp/neutralino.config.json`, { overwrite: true });
-    
+    await fse.copy(`${constants.files.configFile}`, `${constants.tmpDir}/neutralino.config.json`, { overwrite: true });
+
     if (clientLibrary) {
         let typesFile = clientLibrary.replace(/.js$/, '.d.ts');
-        await fse.copy(`./${clientLibrary}`, `.tmp/${clientLibrary}`, { overwrite: true });
-        if (fs.existsSync(`.tmp/${typesFile}`)) {
-            fse.removeSync(`.tmp/${typesFile}`);
+        await fse.copy(`./${clientLibrary}`, `${constants.tmpDir}/${clientLibrary}`, { overwrite: true });
+        if (fs.existsSync(`${constants.tmpDir}/${typesFile}`)) {
+            fse.removeSync(`${constants.tmpDir}/${typesFile}`);
         }
     }
 
     if(icon) {
-        await fse.copy(`./${icon}`, `.tmp/${icon}`, {overwrite: true});
+        await fse.copy(`./${icon}`, `${constants.tmpDir}/${icon}`, {overwrite: true});
     }
 
     let resourceFile = constants.files.resourceFile;
     if(hostproject.hasHostProject()) {
         resourceFile = `bin/${resourceFile}`;
     }
-    await asar.createPackage('.tmp', `${buildDir}/${binaryName}/${resourceFile}`);
+    await asar.createPackage(constants.tmpDir, `${buildDir}/${binaryName}/${resourceFile}`);
 }
 
 function patchMachoUniversalSentinel(binaryPath, isBeforeInjection) {
@@ -222,7 +246,7 @@ module.exports.bundleApp = async (options = {}) => {
             await zl.archiveFolder(`${buildDir}/${binaryName}`, `${buildDir}/${binaryName}-release.zip`);
         }
       
-        utils.clearDirectory('.tmp');
+        utils.clearDirectory(constants.tmpDir);
         if (options.embedResources) {
             utils.clearDirectory(`${buildDir}/${binaryName}/${constants.files.resourceFile}`);
         }

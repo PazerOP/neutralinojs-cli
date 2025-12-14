@@ -1,4 +1,4 @@
-const fse = require('fs-extra');
+const fse = require('../fs-native');
 const png2icons = require('png2icons');
 const path = require('path');
 
